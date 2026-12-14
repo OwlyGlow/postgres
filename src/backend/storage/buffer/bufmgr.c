@@ -1021,8 +1021,14 @@ ExtendBufferedRelBy(BufferManagerRelation bmr,
 	Assert(bmr.smgr == NULL || bmr.relpersistence != '\0');
 	Assert(extend_by > 0);
 
+	/*
+	 * NEON: take the persistence of the relation's smgr, not of its catalog
+	 * entry: during an unlogged build of an index (gistbuild.c and others) the
+	 * smgr is unlogged while rd_rel says permanent, and ReadBuffer_common()
+	 * does the same.
+	 */
 	if (bmr.relpersistence == '\0')
-		bmr.relpersistence = bmr.rel->rd_rel->relpersistence;
+		bmr.relpersistence = RelationGetSmgr(bmr.rel)->smgr_relpersistence;
 
 	return ExtendBufferedRelCommon(bmr, fork, strategy, flags,
 								   extend_by, InvalidBlockNumber,
@@ -1054,8 +1060,14 @@ ExtendBufferedRelTo(BufferManagerRelation bmr,
 	Assert(bmr.smgr == NULL || bmr.relpersistence != '\0');
 	Assert(extend_to != InvalidBlockNumber && extend_to > 0);
 
+	/*
+	 * NEON: take the persistence of the relation's smgr, not of its catalog
+	 * entry: during an unlogged build of an index (gistbuild.c and others) the
+	 * smgr is unlogged while rd_rel says permanent, and ReadBuffer_common()
+	 * does the same.
+	 */
 	if (bmr.relpersistence == '\0')
-		bmr.relpersistence = bmr.rel->rd_rel->relpersistence;
+		bmr.relpersistence = RelationGetSmgr(bmr.rel)->smgr_relpersistence;
 
 	/*
 	 * If desired, create the file if it doesn't exist.  If
