@@ -193,7 +193,7 @@ neon_rm_identify(uint8 info)
 	return id;
 }
 
-const static RmgrDescData NeonRmgr = {
+static const RmgrDescData NeonRmgr = {
 	.rm_name = "neon",
 	.rm_desc = neon_rm_desc,
 	.rm_identify = neon_rm_identify,
