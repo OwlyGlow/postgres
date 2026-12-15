@@ -6208,8 +6208,13 @@ l4:
 
 			XLogRegisterData(&xlrec, SizeOfHeapLockUpdated);
 
-			if (cleared_all_frozen)
-				XLogRegisterBuffer(HEAP_LOCK_BLKREF_VM, vmbuffer, 0);
+			/*
+			 * NEON: the VM page is not registered, as in 18 (format unchanged):
+			 * the pageserver clears the VM bits itself from the record's flags.
+			 * Registering it would make the pageserver store this record for the
+			 * VM page too, at the same LSN as its own VM-clearing record, which it
+			 * would replace; and the WAL redo process does not clear VM bits.
+			 */
 
 			recptr = XLogInsert(RM_HEAP2_ID, XLOG_HEAP2_LOCK_UPDATED);
 
