@@ -2599,7 +2599,14 @@ SaveSlotToPath(ReplicationSlot *slot, const char *dir, int elevel)
 				ReplicationSlotOnDiskChecksummedSize);
 	FIN_CRC32C(cp.checksum);
 
-	if (SlotIsLogical(slot) && XLogInsertAllowed() && cp.slotdata.restart_lsn != InvalidXLogRecPtr)
+	/*
+	 * NEON: skip a slot that has not reserved WAL yet, but persist an
+	 * invalidated one: invalidation for removed WAL resets restart_lsn, and
+	 * skipping it would bring the slot back, valid, after a restart.
+	 */
+	if (SlotIsLogical(slot) && XLogInsertAllowed() &&
+		(cp.slotdata.restart_lsn != InvalidXLogRecPtr ||
+		 cp.slotdata.invalidated != RS_INVAL_NONE))
 	{
 		/* NEON specific: persist slot in storage using logical message */
 		char		prefix[MAXPGPATH + sizeof("neon-file:")];
