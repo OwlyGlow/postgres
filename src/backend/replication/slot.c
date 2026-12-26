@@ -1246,6 +1246,7 @@ ReplicationSlotsComputeRequiredLSN(void)
 {
 	int			i;
 	XLogRecPtr	min_required = InvalidXLogRecPtr;
+	XLogRecPtr	walproposer_required = InvalidXLogRecPtr;
 
 	Assert(ReplicationSlotCtl != NULL);
 
@@ -1256,6 +1257,7 @@ ReplicationSlotsComputeRequiredLSN(void)
 		XLogRecPtr	restart_lsn;
 		XLogRecPtr	last_saved_restart_lsn;
 		bool		invalidated;
+		bool		is_walproposer;
 		ReplicationSlotPersistency persistency;
 
 		if (!s->in_use)
@@ -1265,6 +1267,7 @@ ReplicationSlotsComputeRequiredLSN(void)
 		persistency = s->data.persistency;
 		restart_lsn = s->data.restart_lsn;
 		invalidated = s->data.invalidated != RS_INVAL_NONE;
+		is_walproposer = SlotIsWalproposer(s);
 		last_saved_restart_lsn = s->last_saved_restart_lsn;
 		SpinLockRelease(&s->mutex);
 
@@ -1293,9 +1296,13 @@ ReplicationSlotsComputeRequiredLSN(void)
 			(min_required == InvalidXLogRecPtr ||
 			 restart_lsn < min_required))
 			min_required = restart_lsn;
+
+		if (is_walproposer)
+			walproposer_required = restart_lsn;
 	}
 	LWLockRelease(ReplicationSlotControlLock);
 
+	XLogSetWalproposerSlotMinimumLSN(walproposer_required);
 	XLogSetReplicationSlotMinimumLSN(min_required);
 }
 
@@ -1763,6 +1770,13 @@ DetermineSlotInvalidationCause(uint32 possible_causes, ReplicationSlot *s,
 							   TimestampTz *inactive_since, TimestampTz now)
 {
 	Assert(possible_causes != RS_INVAL_NONE);
+
+	/*
+	 * NEON: never invalidate the walproposer slot, see SlotIsWalproposer.  It
+	 * is idle for as long as no majority of the safekeepers can be reached.
+	 */
+	if (SlotIsWalproposer(s))
+		return RS_INVAL_NONE;
 
 	if (possible_causes & RS_INVAL_WAL_REMOVED)
 	{
