@@ -211,6 +211,16 @@ typedef struct ReplicationSlot
 } ReplicationSlot;
 
 #define SlotIsPhysical(slot) ((slot)->data.database == InvalidOid)
+
+/*
+ * NEON: the slot of walproposer (WAL_PROPOSER_SLOT_NAME in the neon extension)
+ * holds the WAL that a majority of the safekeepers has not confirmed yet. This
+ * compute has the only copy of it: if it were removed, the safekeepers could
+ * never catch up and no later commit would ever complete.
+ */
+#define SlotIsWalproposer(slot) \
+	(SlotIsPhysical(slot) && \
+	 strcmp(NameStr((slot)->data.name), "wal_proposer_slot") == 0)
 #define SlotIsLogical(slot) ((slot)->data.database != InvalidOid)
 
 /*

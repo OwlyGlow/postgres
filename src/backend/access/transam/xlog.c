@@ -471,6 +471,8 @@ typedef struct XLogCtlData
 	FullTransactionId ckptFullXid;	/* nextXid of latest checkpoint */
 	XLogRecPtr	asyncXactLSN;	/* LSN of newest async commit/abort */
 	XLogRecPtr	replicationSlotMinLSN;	/* oldest LSN needed by any slot */
+	XLogRecPtr	walproposerSlotMinLSN;	/* NEON: oldest LSN needed by the
+										 * walproposer slot */
 
 	XLogSegNo	lastRemovedSegNo;	/* latest removed/recycled XLOG segment */
 
@@ -2698,6 +2700,17 @@ XLogSetReplicationSlotMinimumLSN(XLogRecPtr lsn)
 {
 	SpinLockAcquire(&XLogCtl->info_lck);
 	XLogCtl->replicationSlotMinLSN = lsn;
+	SpinLockRelease(&XLogCtl->info_lck);
+}
+
+/*
+ * NEON: record the oldest LSN needed by the walproposer slot, for KeepLogSeg().
+ */
+void
+XLogSetWalproposerSlotMinimumLSN(XLogRecPtr lsn)
+{
+	SpinLockAcquire(&XLogCtl->info_lck);
+	XLogCtl->walproposerSlotMinLSN = lsn;
 	SpinLockRelease(&XLogCtl->info_lck);
 }
 
@@ -8220,6 +8233,23 @@ KeepLogSeg(XLogRecPtr recptr, XLogRecPtr slotsMinReqLSN, XLogSegNo *logSegNo)
 			if (currSegNo - segno > slot_keep_segs)
 				segno = currSegNo - slot_keep_segs;
 		}
+	}
+
+	/*
+	 * NEON: max_slot_wal_keep_size does not apply to the walproposer slot,
+	 * see SlotIsWalproposer.  The slots cannot be read here, as some callers
+	 * already hold ReplicationSlotControlLock.
+	 */
+	SpinLockAcquire(&XLogCtl->info_lck);
+	keep = XLogCtl->walproposerSlotMinLSN;
+	SpinLockRelease(&XLogCtl->info_lck);
+	if (keep != InvalidXLogRecPtr && keep < recptr)
+	{
+		XLogSegNo	walproposer_segno;
+
+		XLByteToSeg(keep, walproposer_segno, wal_segment_size);
+		if (walproposer_segno < segno)
+			segno = walproposer_segno;
 	}
 
 	/*
