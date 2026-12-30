@@ -261,14 +261,16 @@ XLogReleasePreviousRecord(XLogReaderState *state)
  * NEON: skip an invalid record on request (pg_waldump --ignore). The check that
  * found it may have queued its error (report_invalid_record() sets
  * errormsg_deferred); forget it, or the next read stops with that stale error.
+ *
+ * Always start again from the page of the next position: the check may have
+ * failed after looking ahead at the following page for the end of the record,
+ * which leaves that page in readBuf. Searching it for a record at positions of
+ * the first page could find one, list it at a wrong LSN, and lose a whole page.
  */
 #define SKIP_INVALID_RECORD(rec_ptr) do { \
 										XLogReaderResetError(state); \
 										rec_ptr = MAXALIGN(rec_ptr + 1); \
-										if (rec_ptr % XLOG_BLCKSZ <= MAXALIGN(1)) \
-											goto restart; \
-										else \
-											goto skip_invalid; \
+										goto restart; \
 									} while (0);
 
 	/*
@@ -651,6 +653,12 @@ restart:
 								  LSN_FORMAT_ARGS(RecPtr));
 			goto err;
 		}
+		/* NEON: the record may go on past this page too */
+		if (targetRecOff + (uint64) MAXALIGN64(((XLogPageHeader) state->readBuf)->xlp_rem_len) >= XLOG_BLCKSZ)
+		{
+			RecPtr = targetPagePtr + XLOG_BLCKSZ;
+			goto restart;
+		}
 		targetRecOff += ((XLogPageHeader) state->readBuf)->xlp_rem_len;
 		RecPtr += ((XLogPageHeader) state->readBuf)->xlp_rem_len;
 	}
@@ -667,7 +675,6 @@ restart:
 	 * cannot access any other fields until we've verified that we got the
 	 * whole header.
 	 */
-skip_invalid:
 	record = (XLogRecord *) (state->readBuf + RecPtr % XLOG_BLCKSZ);
 	total_len = record->xl_tot_len;
 
